@@ -1,0 +1,402 @@
+openapi: 3.0.3
+info:
+  title: Nexus Canvas – Task Management API
+  description: |
+    REST API para la aplicación Kanban **Nexus Canvas**.
+
+    Permite gestionar **miembros del equipo** y **tareas** (tarjetas Kanban).
+    El backend está implementado con **Node.js + Express** y persiste los datos
+    en una base de datos **SQLite** local (`backend/database.sqlite`).
+
+    ### Reglas de negocio clave
+    - El campo `status` de una tarea sólo acepta los valores: `To Do`, `In Progress`, `Done`.
+    - El campo `assigned_to` de una tarea referencia el `id` de un miembro existente (foreign key).
+    - El campo `name` es obligatorio al crear un miembro; `title` lo es al crear una tarea.
+    - `PUT /api/tasks/:id` acepta actualizaciones parciales (sólo los campos enviados se modifican).
+  version: 1.0.0
+  contact:
+    name: Equipo Nexus Canvas
+
+servers:
+  - url: http://localhost:3001/api
+    description: Servidor de desarrollo local
+
+tags:
+  - name: Members
+    description: Operaciones sobre los miembros del equipo
+  - name: Tasks
+    description: Operaciones sobre las tareas Kanban
+
+# ─────────────────────────────────────────────
+# PATHS
+# ─────────────────────────────────────────────
+paths:
+
+  # ── Members ──────────────────────────────────
+  /members:
+    get:
+      tags: [Members]
+      summary: Obtener todos los miembros
+      description: Devuelve el listado completo de miembros del equipo registrados en la base de datos.
+      operationId: getMembers
+      responses:
+        '200':
+          description: Lista de miembros obtenida con éxito
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+              example:
+                - id: 1
+                  name: "Ana García"
+                  role: "Frontend Developer"
+                - id: 2
+                  name: "Luis Martínez"
+                  role: "Backend Developer"
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags: [Members]
+      summary: Crear un nuevo miembro
+      description: |
+        Registra un nuevo miembro del equipo. El campo `name` es obligatorio.
+        El campo `role` es opcional y puede dejarse en blanco.
+      operationId: createMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+            examples:
+              withRole:
+                summary: Miembro con rol
+                value:
+                  name: "Carlos López"
+                  role: "QA Engineer"
+              withoutRole:
+                summary: Miembro sin rol
+                value:
+                  name: "María Pérez"
+      responses:
+        '201':
+          description: Miembro creado con éxito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+              example:
+                id: 3
+                name: "Carlos López"
+                role: "QA Engineer"
+        '400':
+          description: El campo `name` es requerido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Name is required"
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ── Tasks ─────────────────────────────────────
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: Obtener todas las tareas
+      description: Devuelve el listado completo de tareas Kanban con todos sus campos.
+      operationId: getTasks
+      responses:
+        '200':
+          description: Lista de tareas obtenida con éxito
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+              example:
+                - id: 1
+                  title: "Diseñar pantalla de login"
+                  description: "Incluir validación de formulario"
+                  status: "In Progress"
+                  assigned_to: 1
+                - id: 2
+                  title: "Configurar base de datos"
+                  description: null
+                  status: "Done"
+                  assigned_to: 2
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags: [Tasks]
+      summary: Crear una nueva tarea
+      description: |
+        Crea una nueva tarjeta Kanban. El campo `title` es obligatorio.
+        Si no se especifica `status`, se asigna `To Do` por defecto.
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskInput'
+            examples:
+              minimal:
+                summary: Sólo título (mínimo requerido)
+                value:
+                  title: "Revisar pull requests"
+              complete:
+                summary: Tarea completa
+                value:
+                  title: "Implementar autenticación JWT"
+                  description: "Usar librería jsonwebtoken, tokens de 1h"
+                  status: "In Progress"
+                  assigned_to: 2
+      responses:
+        '201':
+          description: Tarea creada con éxito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 5
+                title: "Implementar autenticación JWT"
+                description: "Usar librería jsonwebtoken, tokens de 1h"
+                status: "In Progress"
+                assigned_to: 2
+        '400':
+          description: El campo `title` es requerido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Title is required"
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /tasks/{id}:
+    put:
+      tags: [Tasks]
+      summary: Actualizar una tarea (parcial o total)
+      description: |
+        Modifica uno o más campos de una tarea existente. Es una actualización **parcial**:
+        sólo se actualiza lo que se envíe en el cuerpo. Si no se envía ningún campo
+        reconocido, devuelve `400`.
+      operationId: updateTask
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskUpdate'
+            examples:
+              changeStatus:
+                summary: Mover tarjeta a "Done"
+                value:
+                  status: "Done"
+              fullUpdate:
+                summary: Actualizar todos los campos
+                value:
+                  title: "Implementar OAuth2"
+                  description: "Usar Google como proveedor"
+                  status: "In Progress"
+                  assigned_to: 1
+      responses:
+        '200':
+          description: Tarea actualizada. Devuelve la tarea completa y actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: No se enviaron campos para actualizar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "No fields to update"
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags: [Tasks]
+      summary: Eliminar una tarea
+      description: Elimina permanentemente la tarea con el `id` especificado.
+      operationId: deleteTask
+      parameters:
+        - $ref: '#/components/parameters/taskId'
+      responses:
+        '204':
+          description: Tarea eliminada con éxito (sin cuerpo en la respuesta)
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+# ─────────────────────────────────────────────
+# COMPONENTS
+# ─────────────────────────────────────────────
+components:
+
+  # ── Parameters ────────────────────────────────
+  parameters:
+    taskId:
+      name: id
+      in: path
+      required: true
+      description: Identificador numérico único de la tarea
+      schema:
+        type: integer
+        example: 3
+
+  # ── Responses (reutilizables) ──────────────────
+  responses:
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Task not found"
+    InternalServerError:
+      description: Error interno del servidor (SQLite u otro error inesperado)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "SQLITE_CONSTRAINT: FOREIGN KEY constraint failed"
+
+  # ── Schemas ───────────────────────────────────
+  schemas:
+
+    Member:
+      type: object
+      description: Miembro del equipo registrado en la base de datos
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          description: Identificador autogenerado (AUTOINCREMENT)
+          example: 1
+        name:
+          type: string
+          description: Nombre completo del miembro
+          example: "Ana García"
+        role:
+          type: string
+          nullable: true
+          description: Rol o cargo dentro del equipo
+          example: "Frontend Developer"
+      required: [id, name]
+
+    MemberInput:
+      type: object
+      description: Datos requeridos para crear un nuevo miembro
+      properties:
+        name:
+          type: string
+          description: Nombre completo (obligatorio)
+          example: "Carlos López"
+        role:
+          type: string
+          description: Rol o cargo (opcional)
+          example: "QA Engineer"
+      required: [name]
+
+    Task:
+      type: object
+      description: Tarea (tarjeta) dentro del tablero Kanban
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          description: Identificador autogenerado (AUTOINCREMENT)
+          example: 5
+        title:
+          type: string
+          description: Título de la tarea
+          example: "Implementar autenticación JWT"
+        description:
+          type: string
+          nullable: true
+          description: Descripción detallada (opcional)
+          example: "Usar librería jsonwebtoken, tokens de 1h"
+        status:
+          type: string
+          description: Estado actual de la tarea en el tablero
+          enum: ["To Do", "In Progress", "Done"]
+          default: "To Do"
+          example: "In Progress"
+        assigned_to:
+          type: integer
+          nullable: true
+          description: ID del miembro asignado (FK → members.id)
+          example: 2
+      required: [id, title, status]
+
+    TaskInput:
+      type: object
+      description: Datos para crear una nueva tarea
+      properties:
+        title:
+          type: string
+          description: Título de la tarea (obligatorio)
+          example: "Revisar pull requests"
+        description:
+          type: string
+          description: Descripción detallada (opcional)
+          example: "Revisar los PR abiertos esta semana"
+        status:
+          type: string
+          description: Estado inicial. Por defecto `To Do`.
+          enum: ["To Do", "In Progress", "Done"]
+          default: "To Do"
+        assigned_to:
+          type: integer
+          description: ID del miembro al que se asigna (opcional)
+          example: 1
+      required: [title]
+
+    TaskUpdate:
+      type: object
+      description: Campos actualizables de una tarea (todos opcionales, mínimo uno)
+      properties:
+        title:
+          type: string
+          example: "Implementar OAuth2"
+        description:
+          type: string
+          example: "Usar Google como proveedor"
+        status:
+          type: string
+          enum: ["To Do", "In Progress", "Done"]
+          example: "Done"
+        assigned_to:
+          type: integer
+          nullable: true
+          example: 1
+
+    Error:
+      type: object
+      description: Respuesta de error estándar del API
+      properties:
+        error:
+          type: string
+          description: Mensaje descriptivo del error
+          example: "Task not found"
+      required: [error]
